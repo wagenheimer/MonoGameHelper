@@ -94,6 +94,19 @@ public class VirtualCursor
         Position = new Vector2(newX, newY);
     }
 
+    /// <summary>Updates the bounds and clamps the current position after a viewport resize.</summary>
+    public void Resize(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(width);
+        ArgumentOutOfRangeException.ThrowIfNegative(height);
+        if (width == ScreenWidth && height == ScreenHeight)
+            return;
+
+        ScreenWidth = width;
+        ScreenHeight = height;
+        SetPosition(Position);
+    }
+
     /// <summary>
     /// Sets the virtual cursor position directly (e.g. when syncing from physical mouse position).
     /// </summary>

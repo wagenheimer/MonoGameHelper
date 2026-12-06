@@ -1,13 +1,90 @@
 # Wagenheimer.MonoGameHelper
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MonoGame](https://img.shields.io/badge/MonoGame-3.8-E73C00.svg)](https://monogame.net/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com/)
 
-A modern, production-ready utility library for **MonoGame** (.NET 8/9/10), designed to provide cross-platform input management, hybrid hardware/virtual mouse cursors, modal dialog stacks, robust audio playback (MP3, OGG, WAV without MGCB friction), adaptive ultrawide background scaling, **native-resolution rendering with design-space layout**, **multi-resolution sprite art**, **drawing above the UI**, **layered sprite rigs with animation curves**, CI screenshot gates, and atomic crash-safe JSON storage.
+Reusable C# utilities for MonoGame DesktopGL games. The core package handles input,
+audio, layout, graphics, localization and saves. Two companion packages add Gum
+integration and particle effects.
 
----
+## Choose your packages
+
+| Package | Use it for |
+| --- | --- |
+| `Wagenheimer.MonoGameHelper` | Mouse, touch, gamepad pointer, haptics, audio, native-resolution layout, atlases, screenshots, localization and JSON saves |
+| `Wagenheimer.MonoGameHelper.Gum` | Gum Forms pointer bridge, atlas binding, font materials, hints and dialog motion |
+| `Wagenheimer.MonoGameHelper.Particles` | Atlas-backed effects, pooled particle instances and radial impulses |
+
+The projects target **.NET 10** and reference **MonoGame DesktopGL 3.8**. The Gum
+project pins Gum and KernSmith to **2026.10.1.1**. See [installation](#installation)
+for source and local package options.
+
+## Start here
+
+- [Input and gamepads](#input-and-gamepads) covers device switching, the virtual
+  pointer and the Gum Forms bridge.
+- [Quick start](#quick-start) includes cursor, audio, storage and localization examples.
+- [Feature reference](#features) covers rendering, atlases, transitions, animation,
+  and the optional modules.
+- [Building and testing](#building--testing) covers local verification.
+
+## Input and gamepads
+
+| Device | Pointer and actions |
+| --- | --- |
+| Mouse | Hardware cursor with optional custom artwork. The Gum adapter receives position, primary button edges and wheel delta from the game. |
+| Gamepad | The first MonoGame player slot drives a virtual pointer with the left stick. A drives primary press and release. The separate modal stack can handle B for back. |
+| Touch | The helper tracks the primary finger and hides the mouse cursor. The Gum adapter distinguishes a tap from a slide using design-space movement. |
+
+The helper polls MonoGame's mouse, gamepad and touch state. Gamepad support here
+covers a pointer-based single-player interface. Per-player assignments, remapping,
+controller glyph selection and action bindings require game-level code.
+
+### Gum Forms integration
+
+Initialize the helper once after the graphics device is available. Install the
+adapter after Gum Forms has initialized. The following example supplies Nez's
+mouse state, as used by Joan of Arc. A plain MonoGame client can supply the same
+snapshot from its current and previous `MouseState`.
+
+```csharp
+using Gum.Forms;
+using Wagenheimer.MonoGameHelper.Gum;
+using Wagenheimer.MonoGameHelper.Input;
+using Wagenheimer.MonoGameHelper.Layout;
+
+// During initialization, after the game and Gum Forms are ready.
+DesignViewport.Configure(1920, 1080);
+DesignViewport.Update(GraphicsDevice);
+var input = InputHelperManager.Initialize(this, 1920, 1080);
+FormsUtilities.SetCursor(new InputHelperCursor(input, () => new GumMousePointer(
+    Nez.Input.MousePosition,
+    Nez.Input.LeftMouseButtonPressed,
+    Nez.Input.LeftMouseButtonDown,
+    Nez.Input.LeftMouseButtonReleased,
+    Nez.Input.MouseWheelDelta)));
+```
+
+Each frame, update the design viewport and call `input.VirtualCursor.Resize(width, height)` using design units before
+calling `input.Update(gameTime, point => DesignViewport.ToDesign(point))`. The
+mouse callback must return the current frame's mouse state when Gum runs its
+cursor activity. Pass window pixels in the callback. The bridge converts them
+into design coordinates for Gum hit testing. Draw the gamepad cursor after Gum
+by registering a `VirtualCursorOverlay` with [PostUiOverlay](#8-draw-above-the-ui-postuioverlay) if it should appear over
+menus. Choose cursor artwork and gameplay bindings in the consuming game.
+
+```mermaid
+flowchart TD
+    Mouse["Mouse state"] --> Bridge["Gum pointer bridge"]
+    Touch["Primary touch"] --> Helper["InputHelperManager"]
+    Pad["Gamepad and virtual cursor"] --> Helper
+    Helper --> Bridge
+    Bridge --> Forms["Gum Forms controls"]
+```
+
+For input verification, switch between devices while a menu is open, resize
+the window, test A on a button, B on the top modal, and drag a touch scroll
+surface. Verify touch and gamepad on actual hardware.
 
 ## Features
 
@@ -591,7 +668,7 @@ GumAtlasBinder.BindFromJson(
 
 ---
 
-### 17. Game Icon — executable **and window** (`Icon.ico` + embedded `Icon.bmp`)
+### 17. Game icon — executable **and window** (`Icon.ico` + embedded `Icon.bmp`)
 
 Two different mechanisms, and mixing them up is the classic trap:
 
@@ -826,3 +903,29 @@ The host owns styling, localization and business rules. This adds no game-specif
 ---
 
 Explore more open-source projects at **[wagenheimer.com/opensource](https://wagenheimer.com/opensource)**.
+
+
+## Rendering and window integration
+
+| API | Where to call it | Resource ownership |
+| --- | --- | --- |
+| `FrameCompositor.CopyToSnapshot` | Between frames, before drawing the new scene | The game creates and disposes the snapshot target and the batch |
+| `FrameCompositor.DrawCrossFade` | After drawing the incoming scene, before drawing UI that should remain sharp | The game provides a BasicEffect with texturing and vertex colors enabled, using an identity world matrix |
+| `TextureStripUpload.UploadNext` | Once per update on the graphics thread, after the decoder publishes tightly packed RGBA8 pixels | The game owns decoded pixels and the texture. The helper rents and returns the scratch buffer |
+| `DesktopDisplayMode` | On the game thread with the back buffer bound | The game owns the graphics manager, the window settings and any engine-specific reset notifications |
+
+For a crossfade, copy the outgoing scene from its unbound render target into a
+separate snapshot before switching scenes. Draw the new scene and blend the
+snapshot over it with progress from 0 to 1. The copy leaves the back buffer
+bound. Perform the copy before drawing any contents that must be retained on it.
+
+For staged atlas upload, start at row zero and pass the returned row into the
+next call. The copy callback receives a byte offset and a byte count and fills
+the scratch buffer from index zero. Publish the atlas after the returned row
+equals the texture height. Format decoding and atlas metadata parsing are
+supplied by the caller.
+
+For borderless desktop mode, pass the desired monitor dimensions explicitly.
+When returning to a window, `EnterWindowed` applies the fullscreen change
+first, then applies the requested size. Perform any engine-specific resize
+notification after the helper returns.

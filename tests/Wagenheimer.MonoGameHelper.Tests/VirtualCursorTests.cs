@@ -87,4 +87,17 @@ public class VirtualCursorTests
         Assert.False(cursor.IsLeftJustPressed);
         Assert.True(cursor.IsLeftJustReleased);
     }
+    [Fact]
+    public void ResizeClampsAnIdlePointerWithoutChangingButtonState()
+    {
+        var cursor = new VirtualCursor(300, 200);
+        cursor.SetPosition(new Vector2(280, 190));
+        cursor.Update(Vector2.Zero, true, 0.016f);
+
+        cursor.Resize(120, 100);
+
+        Assert.Equal(new Vector2(120, 100), cursor.Position);
+        Assert.True(cursor.IsLeftDown);
+        Assert.True(cursor.IsLeftJustPressed);
+    }
 }
