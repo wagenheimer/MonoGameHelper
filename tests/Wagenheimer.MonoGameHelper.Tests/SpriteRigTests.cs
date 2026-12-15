@@ -466,7 +466,7 @@ public class SpriteRigTests
         var rig = SpriteRig.FromJson(json);
 
         Assert.Equal(2, rig.Nodes.Count);
-        Assert.Equal(1, rig.Clips.Count);
+        Assert.Single(rig.Clips);
         Assert.Equal("leaf.png", rig.SpritePaths[0]);
         Assert.Equal(2f, rig.Duration, 3);
     }
